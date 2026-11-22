@@ -25,21 +25,24 @@ import unitth.core.UnitTH;
 import unitth.core.UnitTHConfig;
 import unitth.junit.TestRun;
 import unitth.store.JsonRunStore;
+import unitth.store.StoreLock;
 
 /**
- * Run store mode must produce the same report as parsing the raw folders,
- * whether runs are ingested at once, one by one, or the raw folders are gone.
+ * Run store mode with the JSON store (<code>--store-type json</code>) must
+ * produce the same report as parsing the raw folders, whether runs are
+ * ingested at once, one by one, or the raw folders are gone.
  */
 class StoreModeTest {
 
-	private static List<String> sampleFolders() throws IOException {
+	static List<String> sampleFolders() throws IOException {
 		try (Stream<Path> s = Files.list(ReportE2EIT.SAMPLES)) {
 			return s.filter(Files::isDirectory).map(Path::toString).sorted().toList();
 		}
 	}
 
 	private static int run(Path out, String format, int maxRuns, List<String> args) {
-		return new UnitTH(ReportE2EIT.config(out, format, maxRuns)).run(args.toArray(new String[0]));
+		return new UnitTH(ReportE2EIT.config(out, format, maxRuns).withStoreType(UnitTHConfig.STORE_JSON))
+				.run(args.toArray(new String[0]));
 	}
 
 	private static List<String> args(String store, boolean ctrf, List<String> folders) {
@@ -56,14 +59,14 @@ class StoreModeTest {
 	}
 
 	/** Page content without the generation time and the echoed input arguments. */
-	private static String page(Path p) throws IOException {
+	static String page(Path p) throws IOException {
 		String html = ReportE2EIT.read(p);
 		html = html.replaceAll("Report generated: [^<]*", "");
 		int args = html.indexOf("<div class=\"hidden\">");
 		return args < 0 ? html : html.substring(0, args);
 	}
 
-	private static void assertSameReport(Path expected, Path actual) throws IOException {
+	static void assertSameReport(Path expected, Path actual) throws IOException {
 		List<Path> pages = ReportE2EIT.list(expected, "");
 		assertThat(ReportE2EIT.list(actual, "")).extracting(Path::getFileName).containsExactlyElementsOf(
 				pages.stream().map(Path::getFileName).toList());
@@ -216,7 +219,7 @@ class StoreModeTest {
 		String old = System.setProperty(UnitTH.PROP_LOCK_TIMEOUT, "0");
 		try {
 			Path out = tmp.resolve("out");
-			int rc = JsonRunStore.locked(store, Duration.ofSeconds(5), () -> {
+			int rc = StoreLock.locked(store, Duration.ofSeconds(5), () -> {
 				// Another thread is the competing pipeline run.
 				ExecutorService ex = Executors.newSingleThreadExecutor();
 				try {

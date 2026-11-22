@@ -17,7 +17,7 @@ public final class LockHolder {
 	}
 
 	public static void main(String[] args) throws IOException {
-		JsonRunStore.locked(Path.of(args[0]), Duration.ofSeconds(10), () -> {
+		StoreLock.locked(Path.of(args[0]), Duration.ofSeconds(10), () -> {
 			System.out.println("locked"); // NOSONAR test helper protocol
 			System.out.flush();
 			System.in.transferTo(java.io.OutputStream.nullOutputStream());

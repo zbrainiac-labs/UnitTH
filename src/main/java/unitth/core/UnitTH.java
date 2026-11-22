@@ -24,11 +24,15 @@ import unitth.jenkins.JenkinsReportParser;
 import unitth.junit.CTRFReportParser;
 import unitth.junit.JUnitReportParser;
 import unitth.junit.TestHistory;
+import unitth.store.JsonMigration;
 import unitth.store.JsonRunStore;
 import unitth.store.RunId;
+import unitth.store.RunStore;
+import unitth.store.SqliteRunStore;
+import unitth.store.StoreLock;
 
 public class UnitTH {
-	public static final String VERSION_NUMBER = "3.0";
+	public static final String VERSION_NUMBER = "4.0";
 
 	private static final String HELP_TEXT = "\n"
 			+ " UnitTH - Unit Test History\n"
@@ -59,9 +63,14 @@ public class UnitTH {
 			+ "\n"
 			+ "> java -jar unitth.jar -j jenkinsInstallation/builds/unitth-job/builds\n" + "\n"
 			+ "\n"
-			+ "> java -jar unitth.jar --store history.json --ctrf reports/*\n"
-			+ "  Keeps parsed runs in history.json; later invocations only parse new\n"
-			+ "  run folders and the raw reports of stored runs may be deleted.\n"
+			+ "> java -jar unitth.jar --store history.db --project owner_repo --ctrf reports/*\n"
+			+ "  Keeps parsed runs in the SQLite database history.db (one database for\n"
+			+ "  all projects); later invocations only parse new run folders and the\n"
+			+ "  raw reports of stored runs may be deleted.\n"
+			+ "\n"
+			+ "> java -jar unitth.jar --store history.db --migrate-json stores/ --apply\n"
+			+ "  Moves the JSON run stores of UnitTH 3 into the database, one project\n"
+			+ "  per file, and deletes each JSON file after verifying the copy.\n"
 			;
 
 	private static final String USAGE_TEXT = "\n"
@@ -84,12 +93,20 @@ public class UnitTH {
 			+ "Usage: java -jar unitth.jar <-j|--jenkins> <Path to folder where all Jenkins reports have been generated. Usually <jenkins installation>/jobs/<job name>/builds\n"
 			+ "Example: java -jar unitth.jar -j ../builds/unitth-job/builds\n"
 			+ "\n"
-			+ "Run store (incremental history, keeps the newest unitth.max.runs runs, default 100):\n"
-			+ "Usage: java -jar unitth.jar --store <file.json> [--ingest-only] [-c|--ctrf|-j|--jenkins] <folders>\n"
-			+ "  --store <file>   read/write the JSON run store (or -Dunitth.store.file=<file>)\n"
-			+ "  --ingest-only    only add new runs to the store, do not generate the report\n"
-			+ "  --store-dir <d>  report on all run stores in <d> (ingest still goes to --store)\n"
+			+ "Run store (incremental history, keeps the newest unitth.max.runs runs per project, default 100):\n"
+			+ "Usage: java -jar unitth.jar --store <file.db> [--project <id>] [--ingest-only] [-c|--ctrf|-j|--jenkins] <folders>\n"
+			+ "  --store <file>      the run store (or -Dunitth.store.file=<file>)\n"
+			+ "  --project <id>      project to ingest into (required with folders), or the\n"
+			+ "                      comma-separated projects to report on; default: all projects\n"
+			+ "  --store-type <t>    sqlite (default) or json (UnitTH 3 file store, one file per project)\n"
+			+ "  --ingest-only       only add new runs to the store, do not generate the report\n"
+			+ "  --store-dir <d>     json only: report on all run stores in <d> (ingest still goes to --store)\n"
 			+ "  lock: -Dunitth.store.lock.timeout=<s> (default 60); on timeout the ingest is skipped\n"
+			+ "\n"
+			+ "Migration of JSON run stores (dry run unless --apply):\n"
+			+ "Usage: java -jar unitth.jar --store <file.db> --migrate-json <file.json|dir> [--apply] [--merge] [--project <id>]\n"
+			+ "  each file becomes the project named like the file (without .json); --project renames a single file\n"
+			+ "  --merge adds to an existing project instead of refusing it\n"
 			;
 
 	private static final String FLAG_HELP_LONG = "--help";
@@ -103,6 +120,14 @@ public class UnitTH {
 	private static final String FLAG_STORE = "--store";
 	private static final String FLAG_INGEST_ONLY = "--ingest-only";
 	private static final String FLAG_STORE_DIR = "--store-dir";
+	private static final String FLAG_STORE_TYPE = "--store-type";
+	private static final String FLAG_PROJECT = "--project";
+	private static final String FLAG_MIGRATE_JSON = "--migrate-json";
+	private static final String FLAG_APPLY = "--apply";
+	private static final String FLAG_MERGE = "--merge";
+	private static final List<String> VALUE_OPTIONS = List.of(FLAG_STORE, FLAG_STORE_DIR, FLAG_STORE_TYPE,
+			FLAG_PROJECT, FLAG_MIGRATE_JSON);
+	private static final List<String> SWITCHES = List.of(FLAG_INGEST_ONLY, FLAG_APPLY, FLAG_MERGE);
 	/** Seconds to wait for the run store lock before skipping the ingest. */
 	public static final String PROP_LOCK_TIMEOUT = "unitth.store.lock.timeout";
 	private static final long DEFAULT_LOCK_TIMEOUT = 60;
@@ -126,6 +151,9 @@ public class UnitTH {
 	protected TestHistory theHistory = null;
 	private boolean ingestOnly = false;
 	private String storeDir = null;
+	private String migrateSource = null;
+	private boolean apply = false;
+	private boolean merge = false;
 
 	public static void main(String[] args) {
 		Locale.setDefault(Locale.US);
@@ -160,6 +188,9 @@ public class UnitTH {
 		List<String> rest = new ArrayList<>(Arrays.asList(args));
 		if (!parseOptions(rest)) {
 			return FAILED;
+		}
+		if (migrateSource != null) {
+			return migrate();
 		}
 		if (rest.isEmpty() && config.storeFile() == null && storeDir == null) {
 			Log.out(USAGE_TEXT);
@@ -203,28 +234,117 @@ public class UnitTH {
 		return OK;
 	}
 
-	/* Consumes the leading --store/--store-dir/--ingest-only options; false on invalid use. */
+	/* Consumes the leading store and migration options; false on invalid use. */
 	private boolean parseOptions(List<String> rest) {
 		ingestOnly = false;
+		apply = false;
+		merge = false;
 		storeDir = null;
-		while (!rest.isEmpty() && List.of(FLAG_STORE, FLAG_STORE_DIR, FLAG_INGEST_ONLY).contains(rest.get(0))) {
+		migrateSource = null;
+		while (!rest.isEmpty() && (VALUE_OPTIONS.contains(rest.get(0)) || SWITCHES.contains(rest.get(0)))) {
 			String flag = rest.remove(0);
-			if (flag.equals(FLAG_INGEST_ONLY)) {
-				ingestOnly = true;
-			} else if (rest.isEmpty()) {
-				Log.error("The " + flag + " option requires an argument.");
-				return false;
-			} else if (flag.equals(FLAG_STORE)) {
-				config = config.withStoreFile(rest.remove(0));
-			} else {
-				storeDir = rest.remove(0);
+			if (SWITCHES.contains(flag)) {
+				ingestOnly |= flag.equals(FLAG_INGEST_ONLY);
+				apply |= flag.equals(FLAG_APPLY);
+				merge |= flag.equals(FLAG_MERGE);
+				continue;
+			}
+			if (rest.isEmpty()) {
+				return fail("The " + flag + " option requires an argument.");
+			}
+			String value = rest.remove(0);
+			switch (flag) {
+			case FLAG_STORE -> config = config.withStoreFile(value);
+			case FLAG_STORE_DIR -> storeDir = value;
+			case FLAG_STORE_TYPE -> config = config.withStoreType(value.trim().toLowerCase(Locale.ROOT));
+			case FLAG_PROJECT -> config = config.withProject(value);
+			default -> migrateSource = value;
 			}
 		}
+		return validateOptions();
+	}
+
+	private boolean validateOptions() {
+		String type = config.storeType();
+		if (!UnitTHConfig.STORE_SQLITE.equals(type) && !UnitTHConfig.STORE_JSON.equals(type)) {
+			return fail("Unknown run store type '" + type + "', use " + FLAG_STORE_TYPE + " sqlite|json.");
+		}
 		if (ingestOnly && config.storeFile() == null) {
-			Log.error("The " + FLAG_INGEST_ONLY + " option requires a run store (" + FLAG_STORE + " <file>).");
-			return false;
+			return fail("The " + FLAG_INGEST_ONLY + " option requires a run store (" + FLAG_STORE + " <file>).");
+		}
+		if (migrateSource == null && (apply || merge)) {
+			return fail("The " + FLAG_APPLY + " and " + FLAG_MERGE + " options are only used with " + FLAG_MIGRATE_JSON + ".");
+		}
+		if (config.jsonStore()) {
+			return migrateSource == null
+					|| fail("The " + FLAG_MIGRATE_JSON + " option migrates into the SQLite store, not " + FLAG_STORE_TYPE + " json.");
+		}
+		if (storeDir != null) {
+			return fail("The " + FLAG_STORE_DIR + " option is for JSON stores; with the SQLite store use " + FLAG_STORE
+					+ " <file.db> without " + FLAG_PROJECT + " to report on all projects.");
+		}
+		if (migrateSource != null && config.storeFile() == null) {
+			return fail("The " + FLAG_MIGRATE_JSON + " option needs the database to migrate into (" + FLAG_STORE + " <file.db>).");
+		}
+		if (config.storeFile() != null && config.storeFile().toLowerCase(Locale.ROOT).endsWith(".json")) {
+			return fail("'" + config.storeFile() + "' is a JSON run store: migrate it into a database with "
+					+ FLAG_MIGRATE_JSON + ", or pass " + FLAG_STORE_TYPE + " json to keep using it.");
+		}
+		try {
+			projects().forEach(SqliteRunStore::checkProject);
+		} catch (IllegalArgumentException e) {
+			return fail(e.getMessage());
 		}
 		return true;
+	}
+
+	private static boolean fail(String message) {
+		Log.error(message);
+		return false;
+	}
+
+	/* The --project ids (comma-separated), empty if not given. */
+	private List<String> projects() {
+		if (config.project() == null) {
+			return List.of();
+		}
+		return Arrays.stream(config.project().split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+	}
+
+	private static Duration lockTimeout() {
+		return Duration.ofSeconds(Long.getLong(PROP_LOCK_TIMEOUT, DEFAULT_LOCK_TIMEOUT));
+	}
+
+	/* --migrate-json: moves JSON stores into the --store database (dry run unless --apply). */
+	private int migrate() {
+		List<Path> files;
+		try {
+			files = JsonMigration.sources(Path.of(migrateSource));
+		} catch (IOException e) {
+			Log.error("JSON run stores could not be listed: " + e.getMessage());
+			return FAILED;
+		}
+		List<String> projects = projects();
+		if (projects.size() > 1 || (!projects.isEmpty() && files.size() > 1)) {
+			Log.error("The " + FLAG_PROJECT + " option can only name the project of a single JSON store.");
+			return FAILED;
+		}
+		if (files.isEmpty()) {
+			Log.error("No JSON run stores found in '" + migrateSource + "'.");
+			return FAILED;
+		}
+		Path db = Path.of(config.storeFile());
+		boolean ok = true;
+		for (Path f : files) {
+			JsonMigration.Result r = JsonMigration.migrate(f, db, projects.isEmpty() ? null : projects.get(0), apply,
+					merge, lockTimeout());
+			Log.out(r.toString());
+			ok &= r.status().ok();
+		}
+		if (!apply) {
+			Log.out("Dry run, nothing was changed; add " + FLAG_APPLY + " to migrate.");
+		}
+		return ok ? OK : FAILED;
 	}
 
 	/* Chooses the parser from the mode flag and returns the run folders. */
@@ -353,7 +473,7 @@ public class UnitTH {
 	private enum Ingest { ADDED, KNOWN, FAILED }
 
 	/* Parses and adds the i-th collected run unless its content is already known. */
-	private Ingest ingestRun(JsonRunStore store, int i) {
+	private Ingest ingestRun(RunStore store, int i) {
 		try {
 			String id = RunId.of(testRuns.get(i));
 			if (store.isKnown(id)) {
@@ -368,9 +488,9 @@ public class UnitTH {
 	}
 
 	/*
-	 * Ingests the collected runs into the --store file (if any), then returns
-	 * the history of the stored runs, of all stores in --store-dir if given,
-	 * or null on errors.
+	 * Ingests the collected runs into the --store (if any), then returns the
+	 * history of the stored runs: of all JSON stores in --store-dir if given,
+	 * of the --project projects (default: all) of a SQLite store; null on errors.
 	 */
 	private TestHistory storeHistory() {
 		if (config.storeFile() == null) {
@@ -378,14 +498,12 @@ public class UnitTH {
 				Log.error("Run folders need a run store to ingest into (" + FLAG_STORE + " <file>).");
 				return null;
 			}
-		} else if (!ingestIntoStore(Path.of(config.storeFile()))) {
+		} else if ((config.jsonStore() || !testRuns.isEmpty()) && !ingestIntoStore(Path.of(config.storeFile()))) {
 			return null;
 		}
 		try {
-			List<JsonRunStore> stores = storeDir != null ? JsonRunStore.loadAll(Path.of(storeDir))
-					: List.of(JsonRunStore.load(Path.of(config.storeFile())));
 			TestHistory history = new TestHistory(config);
-			for (JsonRunStore store : stores) {
+			for (RunStore store : reportStores()) {
 				store.toRuns(config).forEach(history::addTestRun);
 			}
 			if (history.getNoRuns() == 0) {
@@ -399,18 +517,34 @@ public class UnitTH {
 		}
 	}
 
+	private List<? extends RunStore> reportStores() throws IOException {
+		if (!config.jsonStore()) {
+			return SqliteRunStore.loadAll(Path.of(config.storeFile()), projects());
+		}
+		return storeDir != null ? JsonRunStore.loadAll(Path.of(storeDir))
+				: List.of(JsonRunStore.load(Path.of(config.storeFile())));
+	}
+
+	private RunStore loadForIngest(Path storePath) throws IOException {
+		return config.jsonStore() ? JsonRunStore.load(storePath) : SqliteRunStore.load(storePath, projects().get(0));
+	}
+
 	/*
 	 * Adds the collected runs that are not yet in the store and trims it to
 	 * maxRuns, holding the store lock. A lock timeout skips the ingest with a
 	 * warning; false only if the store could not be used at all.
 	 */
 	private boolean ingestIntoStore(Path storePath) {
-		Duration timeout = Duration.ofSeconds(Long.getLong(PROP_LOCK_TIMEOUT, DEFAULT_LOCK_TIMEOUT));
+		if (!config.jsonStore() && projects().size() != 1) {
+			Log.error("Run folders need one project to ingest into (" + FLAG_PROJECT + " <id>, e.g. <owner>_<repo>).");
+			Log.out(storeLine(storePath) + " ingest=failed");
+			return false;
+		}
 		try {
-			String summary = JsonRunStore.locked(storePath, timeout, () -> ingestLocked(storePath));
+			String summary = StoreLock.locked(storePath, lockTimeout(), () -> ingestLocked(storePath));
 			Log.out(summary);
 			return true;
-		} catch (JsonRunStore.LockTimeoutException e) {
+		} catch (StoreLock.LockTimeoutException e) {
 			Log.warn(e.getMessage() + "; " + testRuns.size() + " run folder(s) were not stored");
 			Log.out(storeLine(storePath) + " ingest=skipped");
 			return true;
@@ -422,11 +556,12 @@ public class UnitTH {
 	}
 
 	private String storeLine(Path storePath) {
-		return RUN_STORE + storePath + "': found=" + testRuns.size();
+		String project = config.jsonStore() || config.project() == null ? "" : "' project '" + config.project();
+		return RUN_STORE + storePath + project + "': found=" + testRuns.size();
 	}
 
 	private String ingestLocked(Path storePath) throws IOException {
-		JsonRunStore store = JsonRunStore.load(storePath);
+		RunStore store = loadForIngest(storePath);
 		int added = 0;
 		int known = 0;
 		int failed = 0;
@@ -479,6 +614,10 @@ public class UnitTH {
 		}
 		if (config.storeFile() != null) {
 			Log.out(" " + UnitTHConfig.PROP_STORE_FILE + " = " + config.storeFile());
+			Log.out(" " + UnitTHConfig.PROP_STORE_TYPE + " = " + config.storeType());
+			if (!config.jsonStore()) {
+				Log.out(" " + UnitTHConfig.PROP_STORE_PROJECT + " = " + (config.project() == null ? "(all)" : config.project()));
+			}
 			Log.out(" " + UnitTHConfig.PROP_MAX_RUNS + " = " + config.maxRuns());
 		}
 	}

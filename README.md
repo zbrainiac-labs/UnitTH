@@ -67,43 +67,51 @@ java -jar unitth.jar -j /path/to/jenkins/jobs/my-job/builds
 
 ### Run store (incremental history)
 
-With `--store <file>` UnitTH keeps every parsed run in a JSON file. Later invocations only parse run folders that are not in the store yet, and the report is always built from the store, so the raw report folders of stored runs can be deleted.
+With `--store <file.db>` UnitTH keeps every parsed run in a SQLite database. One database holds all projects: every row carries a `project_id`, and ingest goes to the project given with `--project <id>` (e.g. `<owner>_<repo>`). Later invocations only parse run folders that are not in the store yet, and the report is always built from the store, so the raw report folders of stored runs can be deleted.
 
 ```bash
 # first call: existing (XML or CTRF) history is converted into the store
-java -jar unitth.jar --store history.json --ctrf ./reports/*
+java -jar unitth.jar --store history.db --project o_r --ctrf ./reports/*
 # later calls: only new folders are parsed
-java -jar unitth.jar --store history.json --ctrf ./reports/2026-05-01T080000Z
-# regenerate the report from the store alone
-java -jar unitth.jar --store history.json
+java -jar unitth.jar --store history.db --project o_r --ctrf ./reports/2026-05-01T080000Z
+# regenerate the report of one project, or of several (comma-separated)
+java -jar unitth.jar --store history.db --project o_r
+# regenerate the report of all projects
+java -jar unitth.jar --store history.db
 # only add runs, no report
-java -jar unitth.jar --store history.json --ingest-only --ctrf ./reports/*
+java -jar unitth.jar --store history.db --project o_r --ingest-only --ctrf ./reports/*
 ```
 
-- A run is identified by a SHA-256 hash of its report files (names + content), so re-ingesting the same reports adds nothing, and a reused folder with new reports is a new run.
-- The store keeps the newest `unitth.max.runs` runs (default 100); dropped runs are remembered and not added again.
+- A run is identified by a SHA-256 hash of its report files (names + content), so re-ingesting the same reports adds nothing, and a reused folder with new reports is a new run. Run ids, seen ids and retention are per project: the same reports in two projects are two runs.
+- Each project keeps its newest `unitth.max.runs` runs (default 100); dropped runs are remembered and not added again.
 - A store file is never read as report input, even if it lies in a run folder.
-- The output is identical to parsing the raw folders (verified by `StoreModeTest`).
-- Updates hold an exclusive lock: `<store>.lock` is created atomically and removed afterwards, which also works across containers on a shared bind mount, where OS file locks are not seen. Threads in one JVM are serialised in addition. A lock file older than 10 minutes, left by a crashed run, is taken over. If the lock is not free within `unitth.store.lock.timeout` seconds (default 60), the ingest is skipped with a warning and the report is built from the stored runs.
+- The output is identical to parsing the raw folders (verified by `SqliteStoreE2EIT` and, for the JSON store, `StoreModeTest`).
+- Writes are copy-on-write: the database is copied to a sibling file, changed in one transaction and renamed over the original, so a reader never sees a partial write. The database can be inspected with any SQLite tool (`sqlite3 -readonly history.db`); tables `project`, `seen`, `run`, `module`, `test_case`.
+- Updates hold an exclusive lock: `<store>.lock` is created atomically and removed afterwards, which also works across containers on a shared bind mount, where OS file locks (including SQLite's own) are not seen. Threads in one JVM are serialised in addition. A lock file older than 10 minutes, left by a crashed run, is taken over. If the lock is not free within `unitth.store.lock.timeout` seconds (default 60), the ingest is skipped with a warning and the report is built from the stored runs.
 - Each ingest prints a summary line ending in `ingest=ok`, `ingest=skipped` or `ingest=failed`. Scripts should only delete run folders after `ingest=ok`.
+- Supported platforms: Linux (glibc) and macOS, x86_64 and aarch64. The jar only contains the SQLite natives of these platforms; Windows, musl (Alpine) and others are not supported with the SQLite store.
 
-#### One store per project
+#### JSON store (UnitTH 3) and migration
 
-`--store-dir <dir>` builds the report from every run store in `<dir>`; other files are ignored. Ingest still goes to the `--store` file, so each project can keep its own store and retention while a single report covers all of them:
-
-```bash
-java -jar unitth.jar --store stores/project-one.json --store-dir stores --ctrf ./reports/2026-05-01T080000Z
-# report only, no ingest
-java -jar unitth.jar --store-dir stores
-```
-
-### UnitTH self-history
-
-`e2e/self-history.sh` records UnitTH's own `mvn verify` results (surefire + failsafe) as one run per build in `~/.unitth/unitth-self-store.json` (override with `UNITTH_SELF_STORE`) and renders `target/unitth-self-report/`. It never fails the build.
+The UnitTH 3 format, one JSON file per project, is still available with `--store-type json` (or `unitth.store.type=json`), including `--store-dir <dir>` to report on all store files in a directory:
 
 ```bash
-mvn verify && ./e2e/self-history.sh
+java -jar unitth.jar --store-type json --store stores/project-one.json --store-dir stores --ctrf ./reports/2026-05-01T080000Z
 ```
+
+`--migrate-json <file.json|dir>` moves JSON stores into the database, one project per file, named like the file without `.json`. It is a dry run unless `--apply` is given. Each copy is verified (seen ids and every run) before it replaces the database, and only then is the JSON file deleted; a file that cannot be migrated is kept and the exit code is 1. An existing project is refused unless `--merge` is given; `--project <id>` names the project of a single file, e.g. to merge two spellings of one repository:
+
+```bash
+java -jar unitth.jar --store stores/unitth.db --migrate-json stores            # plan
+java -jar unitth.jar --store stores/unitth.db --migrate-json stores --apply    # migrate
+java -jar unitth.jar --store stores/unitth.db --project o_r --migrate-json stores/O_r.json --apply --merge
+```
+
+`e2e/migrate-json-to-sqlite.sh` wraps this for the DataOpsBackbone stores: backup, baseline report from the JSON stores, migration and a check that the report from the database equals the baseline (`--apply --on-copy` rehearses on a copy).
+
+### UnitTH's own test history
+
+CI records UnitTH's own test results as project `zbrainiac-labs_UnitTH` in the shared DataOpsBackbone report (`local-ci/record-history.sh`, see [Local CI and deployment](#local-ci-and-deployment)).
 
 ### Configuration
 
@@ -127,7 +135,9 @@ At most the 100 most recent run folders are included in a report (`unitth.max.ru
 | `unitth.use.absolute.paths` | `false` | Use absolute paths in report links |
 | `unitth.debug` | `false` | Verbose parser output (`-D` flag only) |
 | `unitth.store.file` | (none) | Run store file, same as `--store <file>` |
-| `unitth.max.runs` | `100` | Runs per report and runs kept in the store |
+| `unitth.store.type` | `sqlite` | Run store type, same as `--store-type`: `sqlite` or `json` |
+| `unitth.store.project` | (none) | Project(s), same as `--project <id>` |
+| `unitth.max.runs` | `100` | Runs per report and runs kept per project in the store |
 | `unitth.store.lock.timeout` | `60` | Seconds to wait for the store lock (`-D` flag only) |
 | `unitth.ctrf.skip.comments` | `true` | Drop SQL comment lines reported as tests (name blank or starting with `#`, CTRF message `Commented or empty`), for new input and stored runs |
 
@@ -200,7 +210,6 @@ In both `--ctrf` and default mode, CTRF JSON files are grouped by `results.envir
 | Golden snapshots | `mvn verify -Dunitth.updateGolden=true -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false` | Regenerates `src/test/resources/golden/*.txt` after an intended output change (unit tests are skipped because `ConcurrencyTest` also reads the golden files) |
 | Manual smoke check | `./runtest.sh` | Shell script, not part of the Maven build |
 | Deployment E2E | `sh e2e/deploy-e2e.sh` | Against the running DataOpsBackbone stack: jar checksum, in-container `--ctrf` run, nginx pages, run limit, packages, test-case tables, dates, store mode (same report as plain, second run `added=0`). `SAVE_BASELINE=<file>` / `BASELINE=<file>` save / compare page metrics. Env overrides: `RUNNER`, `BASE_URL`, `MAX_RUNS`, `STORE` |
-| Self-history | `./e2e/self-history.sh` | UnitTH's own test history from the last `mvn verify` |
 
 ### Local CI and deployment
 
@@ -230,7 +239,7 @@ src/test/resources/
   junitsamplereport/  Sample XML and CTRF runs used by the tests
   golden/             Golden metric snapshots for ReportE2EIT
 e2e/deploy-e2e.sh    Deployment E2E check against the DataOpsBackbone stack
-e2e/self-history.sh  UnitTH self-history report from its own test results
+local-ci/            act, Sonar scan, deploy and test-history scripts (see local-ci/README.md)
 runtest.sh           Manual smoke check
 ```
 

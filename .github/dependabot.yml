@@ -7,3 +7,12 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      maven-plugins:
+        patterns: ["org.apache.maven.plugins:*", "org.jacoco:*"]
+      maven-deps:
+        patterns: ["*"]

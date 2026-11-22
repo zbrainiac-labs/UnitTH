@@ -1,7 +1,7 @@
 #!/bin/bash
 # -----------------------------------------------------------------------------
 # Record this build's test results (surefire + failsafe JUnit XML) as one run
-# of the project in the DataOpsBackbone run stores and rebuild the shared report
+# of the project in the DataOpsBackbone run store (unitth.db) and rebuild the shared report
 # (http://localhost:8080), the same way the DataOps pipeline does for SQL repos.
 #
 # UnitTH takes the project (package) from everything before the last dot of the
@@ -54,8 +54,13 @@ echo "Recording $(ls "$RUN_DIR" | wc -l | tr -d ' ') test suite(s) as one run of
 
 # -D flags win over the runner's unitth.properties (CTRF/json settings of the SQL pipeline)
 LOG="$TMP/unitth.log"
-if ! java -Dunitth.report.dir="$REPORT_DIR" -Dunitth.report.format=xml -Dunitth.xml.report.filter=TEST- \
-    -jar "$JAR" --store "$STORE_DIR/$PROJECT.json" --store-dir "$STORE_DIR" "$RUN_DIR" > "$LOG" 2>&1; then
+if ! java -Dunitth.report.format=xml -Dunitth.xml.report.filter=TEST- \
+    -jar "$JAR" --store "$STORE_DIR/unitth.db" --project "$PROJECT" --ingest-only "$RUN_DIR" > "$LOG" 2>&1; then
+  tail -5 "$LOG"
+  warn "unitth ingest failed"
+fi
+# Report over all projects in the store.
+if ! java -Dunitth.report.dir="$REPORT_DIR" -jar "$JAR" --store "$STORE_DIR/unitth.db" >> "$LOG" 2>&1; then
   tail -5 "$LOG"
   warn "unitth failed"
 fi
