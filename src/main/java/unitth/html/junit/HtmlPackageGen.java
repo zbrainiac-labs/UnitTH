@@ -76,7 +76,8 @@ public class HtmlPackageGen extends HtmlGen {
 				.filter(tcs -> tcs.getPackageName().contains(packageName)).toList();
 			writeSection(out, ANCHOR_TESTCASES, TEST_CASES, null, "Average pass rate and execution times for all test cases in this package.");
 			writeTestCaseTable(out, cases, tcs -> tcs.getClassPlusTestCaseName(packageName), 4);
-			writeSpreadTable(out, cases, tcs -> tcs.getClassPlusTestCaseName(packageName), 4);
+			writeSpreadTable(out, cases, tcs -> tcs.getClassPlusTestCaseName(packageName), 4,
+					tr -> tr.getTestPackages().get(packageName));
 			endMain(out, "");
 		} catch (IOException e) {
 			Log.error("Error writing " + fileName, e);

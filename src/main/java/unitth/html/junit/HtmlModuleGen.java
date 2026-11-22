@@ -42,7 +42,8 @@ public class HtmlModuleGen extends HtmlGen {
 				.filter(tcs -> tcs.getClassName().equals(moduleName) || tcs.getModuleName().equals(moduleName)).toList();
 			writeSection(out, ANCHOR_TESTCASES, TEST_CASES, null, "Average pass rate and execution times for all test cases in this module.");
 			writeTestCaseTable(out, cases, TestCaseSummary::getTestCaseName, 3);
-			writeSpreadTable(out, cases, TestCaseSummary::getTestCaseName, 3);
+			writeSpreadTable(out, cases, TestCaseSummary::getTestCaseName, 3,
+					tr -> tr.getTestModules().get(moduleName));
 			endMain(out, "");
 		} catch (IOException e) {
 			Log.error("Error writing " + fileName, e);
