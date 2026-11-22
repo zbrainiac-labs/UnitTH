@@ -116,14 +116,17 @@ SCAN='
   COV=target/site/jacoco/jacoco.xml
   [[ -f target/site/jacoco-it/jacoco.xml ]] && COV="$COV,target/site/jacoco-it/jacoco.xml"
   RC=0
+  # sonar-scanner does not read the pom: pass the project version (first 4-space <version> = project)
+  VERSION=$(sed -n "s#^    <version>\(.*\)</version>#\1#p" pom.xml | head -1)
   sonar-scanner -Dsonar.host.url="$H" -Dsonar.token="$SONAR_TOKEN" -Dsonar.projectKey="$KEY" \
-    -Dsonar.projectName="$NAME" \
+    -Dsonar.projectName="$NAME" -Dsonar.projectVersion="${VERSION:-unknown}" \
     -Dsonar.sources=src/main/java,src/main/resources -Dsonar.tests=src/test/java \
     -Dsonar.java.source=21 \
     -Dsonar.java.binaries=target/classes -Dsonar.java.test.binaries=target/test-classes \
     -Dsonar.java.libraries="target/dependency/*.jar" \
     -Dsonar.java.test.libraries="target/dependency/*.jar" \
     -Dsonar.coverage.jacoco.xmlReportPaths="$COV" \
+    -Dsonar.coverage.exclusions="src/main/resources/**" \
     -Dsonar.sourceEncoding=UTF-8 \
     -Dsonar.working.directory="$WORK/.scannerwork" -Dsonar.qualitygate.wait=true \
     >"$WORK/scanner.log" 2>&1 || RC=$?

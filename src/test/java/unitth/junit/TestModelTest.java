@@ -88,4 +88,22 @@ class TestModelTest {
 		assertThatThrownBy(() -> s.increment(tc("p.M", "other", TestCaseVerdict.e_PASS, "1"), 2))
 				.isInstanceOf(UnitTHException.class);
 	}
+
+	@Test
+	void toStringListsModuleAndTestCases() {
+		TestModule m = new TestModule();
+		m.setName("p.M");
+		m.addTestCase(tc("p.M", "a", TestCaseVerdict.e_PASS, "1"));
+		m.addTestCase(tc("p.M", "b", TestCaseVerdict.e_FAIL, "2"));
+		String text = m.toString();
+		assertThat(text).startsWith("\n--+-- Test module --+--\np.M\n").contains("Test cases: ", "Pass: ");
+		assertThat(text.split("Test case: ", -1)).as("one line per test case").hasSize(3);
+
+		TestPackage p = new TestPackage();
+		p.setName("p");
+		p.addTestModule(m);
+		assertThat(p.toString()).startsWith("\n--+-- Test package --+--\np\n")
+				.contains("Pass %: ", "Test modules: ", "--+-- Test module --+--");
+		assertThat(new TestPackage().toString()).endsWith("Test modules: ");
+	}
 }

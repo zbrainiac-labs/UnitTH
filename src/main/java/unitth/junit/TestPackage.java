@@ -6,6 +6,7 @@ package unitth.junit;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.Map;
 
 import unitth.core.TestItemUtils;
 
@@ -22,7 +23,7 @@ public class TestPackage extends TestItem implements RunCounts {
 	/** All unique tests with ignored verdict in all sub packages and test classes. */
 	private int noIgnored = 0;
 	/** All unique tests packages in this test package. */
-	private int noTestPackagesRec = 0;
+	private static final int NO_TEST_PACKAGES_REC = 0;
 	/** All unique tests cases in this package's test modules. */
 	private int noTestCases = 0;
 	/** The run index for this instance of <code>TestPackage</code>. */
@@ -32,26 +33,23 @@ public class TestPackage extends TestItem implements RunCounts {
 	private HashMap<String, TestModule> testModules = null;
 	
 	public String toString() {
-		String ret = "\n--+-- Test package --+--\n";
-		ret += name + "\n" + "Run date: " + runDate + "\n" + "Execution time: "
-				+ executionTime + "\n" + "Test cases: " + noTestCases + "\n"
-				+ "Errors: " + noErrors + "\n" 
-				+ "Failures: " + noFailures + "\n"
-				+ "Ignored: " + noIgnored + "\n"
-				+ "Pass: " + getNoPassed() + "\n"
-		        + "Pass %: " + passPct + "%";
+		StringBuilder ret = new StringBuilder("\n--+-- Test package --+--\n");
+		ret.append(name).append("\n").append("Run date: ").append(runDate).append("\n").append("Execution time: ")
+				.append(executionTime).append("\n").append("Test cases: ").append(noTestCases).append("\n")
+				.append("Errors: ").append(noErrors).append("\n")
+				.append("Failures: ").append(noFailures).append("\n")
+				.append("Ignored: ").append(noIgnored).append("\n")
+				.append("Pass: ").append(getNoPassed()).append("\n")
+				.append("Pass %: ").append(passPct).append("%");
 		if (testModules.size() > 0) {
-			ret += "\n";
+			ret.append("\n");
 		}
 
-		Collection<TestModule> c = testModules.values();
-		Iterator<TestModule> iter = c.iterator();
-		ret += "Test modules: "; 
-		while (iter.hasNext()) {
-			TestModule tm = iter.next();
-			ret += tm.toString() + "\n";
+		ret.append("Test modules: ");
+		for (TestModule tm : testModules.values()) {
+			ret.append(tm).append("\n");
 		}
-		return ret;
+		return ret.toString();
 	}
 	
 	/**
@@ -86,7 +84,7 @@ public class TestPackage extends TestItem implements RunCounts {
 	}
 	
 	public int getNoTestPackagesRec() {
-		return noTestPackagesRec;
+		return NO_TEST_PACKAGES_REC;
 	}
 	
 	public int getNoTestModulesRec() {
@@ -198,7 +196,7 @@ public class TestPackage extends TestItem implements RunCounts {
 		return runDate;
 	}
 	
-	public HashMap<String, TestModule> getTestModules() {
+	public Map<String, TestModule> getTestModules() {
 		return testModules;
 	}
 	

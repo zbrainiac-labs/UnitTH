@@ -82,7 +82,8 @@ class UnitTHConfigTest {
 		assertThat(base.maxRuns()).isEqualTo(100);
 		assertThat(c.maxRuns()).isEqualTo(5);
 		assertThat(c.inputArgs()).containsExactly("a", "b");
-		org.assertj.core.api.Assertions.assertThatThrownBy(() -> c.inputArgs().add("x"))
+		List<String> args = c.inputArgs();
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> args.add("x"))
 				.isInstanceOf(UnsupportedOperationException.class);
 	}
 }

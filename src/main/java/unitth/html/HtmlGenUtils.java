@@ -7,6 +7,9 @@ import unitth.core.UnitTHConfig;
 
 public class HtmlGenUtils {
 
+	private HtmlGenUtils() {
+	}
+
 	/** Escapes text for use in HTML element content and attribute values. */
 	public static String escapeHtml(String s) {
 		if (s == null) {

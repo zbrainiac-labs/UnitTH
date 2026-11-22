@@ -3,14 +3,14 @@
  * Based on the original TableSort implementation
  */
 class ModernTableSort {
-  constructor(options = {}) {
-    this.table = null;
-    this.columnHeaders = [];
-    this.tableRows = [];
-    this.currentColumn = 0; // Default sorting on first column
-    this.sortDirection = 'asc'; // 'asc' or 'desc'
-    this.previousColumn = null;
+  table = null;
+  columnHeaders = [];
+  tableRows = [];
+  currentColumn = 0; // Default sorting on first column
+  sortDirection = 'asc'; // 'asc' or 'desc'
+  previousColumn = null;
 
+  constructor(options = {}) {
     // Configuration options
     this.options = {
       enableSorting: true,
@@ -186,7 +186,7 @@ class ModernTableSort {
     if (samples.length === 0) return 'string';
 
     // Check for numbers
-    if (samples.every(val => !isNaN(parseFloat(val)) && isFinite(val))) {
+    if (samples.every(val => !Number.isNaN(Number.parseFloat(val)) && Number.isFinite(Number(val)))) {
       return 'number';
     }
 
@@ -196,7 +196,7 @@ class ModernTableSort {
     }
 
     // Check for dates
-    if (samples.every(val => !isNaN(Date.parse(val)))) {
+    if (samples.every(val => !Number.isNaN(Date.parse(val)))) {
       return 'date';
     }
 
@@ -243,8 +243,8 @@ class ModernTableSort {
    * Compare numeric values
    */
   compareNumbers(a, b) {
-    const numA = parseFloat(a) || 0;
-    const numB = parseFloat(b) || 0;
+    const numA = Number.parseFloat(a) || 0;
+    const numB = Number.parseFloat(b) || 0;
     return numA - numB;
   }
 
@@ -252,8 +252,8 @@ class ModernTableSort {
    * Compare percentage values
    */
   comparePercentages(a, b) {
-    const numA = parseFloat(a.replace('%', '')) || 0;
-    const numB = parseFloat(b.replace('%', '')) || 0;
+    const numA = Number.parseFloat(a.replace('%', '')) || 0;
+    const numB = Number.parseFloat(b.replace('%', '')) || 0;
     return numA - numB;
   }
 
@@ -273,8 +273,8 @@ class ModernTableSort {
     // Remove formatting characters and extract number
     const cleanA = a.replace(/[^\d.-]/g, '');
     const cleanB = b.replace(/[^\d.-]/g, '');
-    const numA = parseFloat(cleanA) || 0;
-    const numB = parseFloat(cleanB) || 0;
+    const numA = Number.parseFloat(cleanA) || 0;
+    const numB = Number.parseFloat(cleanB) || 0;
     return numA - numB;
   }
 

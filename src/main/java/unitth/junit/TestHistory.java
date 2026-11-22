@@ -6,6 +6,8 @@ package unitth.junit;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.SortedMap;
+import java.util.SortedSet;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.ToIntFunction;
@@ -67,11 +69,11 @@ public class TestHistory implements TrendSource {
 	}
 
 	/** @return The runs, newest first after <code>calcStats</code>. */
-	public TreeSet<TestRun> getRuns() {
+	public SortedSet<TestRun> getRuns() {
 		return history;
 	}
 
-	public TreeMap<String, TestCaseSummary> getTestCaseSummaries() {
+	public SortedMap<String, TestCaseSummary> getTestCaseSummaries() {
 		return testCaseSummaries;
 	}
 
@@ -79,7 +81,7 @@ public class TestHistory implements TrendSource {
 		return testCaseSummaries.get(testCaseName);
 	}
 
-	public TreeMap<String, TestModuleSummary> getTestModuleSummaries() {
+	public SortedMap<String, TestModuleSummary> getTestModuleSummaries() {
 		return testModuleSummaries;
 	}
 
@@ -91,7 +93,7 @@ public class TestHistory implements TrendSource {
 		return testPackageSummaries.get(packageName);
 	}
 
-	public TreeMap<String, TestPackageSummary> getTestPackageSummaries() {
+	public SortedMap<String, TestPackageSummary> getTestPackageSummaries() {
 		return testPackageSummaries;
 	}
 

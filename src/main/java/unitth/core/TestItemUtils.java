@@ -23,6 +23,9 @@ public class TestItemUtils {
 
 	private static final String NBSP = "&nbsp;";
 
+	private TestItemUtils() {
+	}
+
 	/**
 	 * This method converts the execution times for any of the test objects
 	 * <code>TestCase TestModule TestRun</code>. If the execution time is larger
