@@ -4,9 +4,8 @@
 
 package unitth.junit;
 
-import java.util.Collection;
 import java.util.HashMap;
-import java.util.Iterator;
+import java.util.Map;
 
 import unitth.core.TestItemUtils;
 
@@ -14,9 +13,6 @@ import unitth.core.TestItemUtils;
  * This class implements the functionality for the test module object. It stores
  * all the statistics parsed for a modules in a unique run.
  * 
- */
-/**
- *
  */
 public class TestModule extends TestItem implements Comparable<TestModule>, RunCounts {
 
@@ -43,17 +39,13 @@ public class TestModule extends TestItem implements Comparable<TestModule>, RunC
 		if (this == obj) {
 			return true;
 		}
-		if ((null == obj) || !(obj instanceof TestModule)) {
+		if (!(obj instanceof TestModule tm)) {
 			return false;
 		}
-		TestModule tm = (TestModule) obj;
-		if (runDate.equals(tm.getExecutionDate()) && name.equals(tm.name)
-				&& executionTime == tm.getExecutionTimeDouble()
-				&& passPct == tm.getPassPctDouble()) {
-			return true;
-		} else {
-			return false;
-		}
+		// Same getter on both sides; Double.compare also treats NaN (no results yet) as equal.
+		return runDate.equals(tm.getExecutionDate()) && name.equals(tm.name)
+				&& Double.compare(executionTime, tm.getExecutionTimeDouble()) == 0
+				&& Double.compare(getPassPctDouble(), tm.getPassPctDouble()) == 0;
 	}
 
 	/**
@@ -235,7 +227,7 @@ public class TestModule extends TestItem implements Comparable<TestModule>, RunC
 	 * 
 	 * @return The collection of test cases.
 	 */
-	public HashMap<String, TestCase> getTestCases() {
+	public Map<String, TestCase> getTestCases() {
 		return testCases;
 	}
 
@@ -279,22 +271,19 @@ public class TestModule extends TestItem implements Comparable<TestModule>, RunC
 	 * @see java.lang.Object#toString()
 	 */
 	public String toString() {
-		String ret = "\n--+-- Test module --+--\n";
-		ret += name + "\n" + "Run date: " + runDate + "\n" + "Execution time: "
-				+ executionTime + "\n" + "Test cases: " + noTestCases + "\n"
-				+ "Errors: " + noErrors + "\n" + "Failures: " + noFailures
-				+ "\n" + "Pass: " + getNoPassed();
+		StringBuilder ret = new StringBuilder("\n--+-- Test module --+--\n");
+		ret.append(name).append("\n").append("Run date: ").append(runDate).append("\n").append("Execution time: ")
+				.append(executionTime).append("\n").append("Test cases: ").append(noTestCases).append("\n")
+				.append("Errors: ").append(noErrors).append("\n").append("Failures: ").append(noFailures)
+				.append("\n").append("Pass: ").append(getNoPassed());
 		if (testCases.size() > 0) {
-			ret += "\n";
+			ret.append("\n");
 		}
 
-		Collection<TestCase> c = testCases.values();
-		Iterator<TestCase> iter = c.iterator();
-		while (iter.hasNext()) {
-			TestCase tc = iter.next();
-			ret += "Test case: " + tc.toString() + "\n";
+		for (TestCase tc : testCases.values()) {
+			ret.append("Test case: ").append(tc).append("\n");
 		}
-		return ret;
+		return ret.toString();
 	}
 
 	/**
@@ -307,18 +296,8 @@ public class TestModule extends TestItem implements Comparable<TestModule>, RunC
 	        noPassed = noTestCases - noFailures - noErrors;
 	    }
 	    
-	    /*
-		if (noPassed<=0 || 0==noTestCases) {
-			noPassed = 0;
-			passPct = 0.0;
-		} else {
-			passPct = ((double) noPassed / (double) noTestCases) * 100;
-		}
-	    */		
 		if (runDate == null || runDate.isEmpty()) { 
-			// FIXME, is this really the correct approach. How can
-			// we properly handle the case where test runs are broken
-			// and there are no time stamps in the results.
+			// Broken test runs may carry no time stamp; they get a fixed placeholder date.
 			runDate = UNKNOWN_TIME_STAMP;
 		}
 	}
@@ -347,6 +326,7 @@ public class TestModule extends TestItem implements Comparable<TestModule>, RunC
 	 * 
 	 * @return The run date converted to long.
 	 */
+	@Override
 	public long getRunDateAsLong() {
 		return TestItemUtils.runDateToLong(runDate);
 	}

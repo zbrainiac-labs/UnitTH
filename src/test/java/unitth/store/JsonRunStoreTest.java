@@ -68,17 +68,17 @@ class JsonRunStoreTest {
 		CountDownLatch release = new CountDownLatch(1);
 		ExecutorService ex = Executors.newSingleThreadExecutor();
 		try {
-			Future<Object> holder = ex.submit(() -> JsonRunStore.locked(file, Duration.ofSeconds(5), () -> {
+			Future<Object> holder = ex.submit(() -> StoreLock.locked(file, Duration.ofSeconds(5), () -> {
 				held.countDown();
 				await(release);
 				return null;
 			}));
 			assertThat(held.await(5, TimeUnit.SECONDS)).isTrue();
-			assertThatThrownBy(() -> JsonRunStore.locked(file, Duration.ofMillis(200), () -> "x"))
-					.isInstanceOf(JsonRunStore.LockTimeoutException.class).hasMessageContaining("locked");
+			assertThatThrownBy(() -> StoreLock.locked(file, Duration.ofMillis(200), () -> "x"))
+					.isInstanceOf(StoreLock.LockTimeoutException.class).hasMessageContaining("locked");
 			release.countDown();
 			holder.get(5, TimeUnit.SECONDS);
-			assertThat(JsonRunStore.locked(file, Duration.ofMillis(200), () -> "x")).isEqualTo("x");
+			assertThat(StoreLock.locked(file, Duration.ofMillis(200), () -> "x")).isEqualTo("x");
 		} finally {
 			ex.shutdownNow();
 		}
@@ -103,7 +103,7 @@ class JsonRunStoreTest {
 			for (int i = 0; i < n; i++) {
 				String id = "sha256:" + i;
 				String date = "2026-01-0" + (i + 1) + " 00:00:00";
-				all.add(ex.submit(() -> JsonRunStore.locked(file, Duration.ofSeconds(30), () -> {
+				all.add(ex.submit(() -> StoreLock.locked(file, Duration.ofSeconds(30), () -> {
 					JsonRunStore s = JsonRunStore.load(file);
 					s.add(id, "r" + id, run(date, "t"));
 					s.save();
@@ -122,7 +122,7 @@ class JsonRunStoreTest {
 	@Test
 	void lockFileIsRemovedAfterUse(@TempDir Path tmp) throws IOException {
 		Path file = tmp.resolve("s.json");
-		assertThat(JsonRunStore.locked(file, Duration.ofSeconds(1), () -> Files.exists(tmp.resolve("s.json.lock"))))
+		assertThat(StoreLock.locked(file, Duration.ofSeconds(1), () -> Files.exists(tmp.resolve("s.json.lock"))))
 				.isTrue();
 		assertThat(tmp.resolve("s.json.lock")).doesNotExist();
 	}
@@ -131,11 +131,11 @@ class JsonRunStoreTest {
 	void freshForeignLockBlocksAndStaleLockIsTakenOver(@TempDir Path tmp) throws IOException {
 		Path file = tmp.resolve("s.json");
 		Path lock = Files.writeString(tmp.resolve("s.json.lock"), "other-host");
-		assertThatThrownBy(() -> JsonRunStore.locked(file, Duration.ofMillis(300), () -> "x"))
-				.isInstanceOf(JsonRunStore.LockTimeoutException.class);
+		assertThatThrownBy(() -> StoreLock.locked(file, Duration.ofMillis(300), () -> "x"))
+				.isInstanceOf(StoreLock.LockTimeoutException.class);
 		assertThat(lock).exists();
 		Files.setLastModifiedTime(lock, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() - 11 * 60_000L));
-		assertThat(JsonRunStore.locked(file, Duration.ofSeconds(2), () -> "x")).isEqualTo("x");
+		assertThat(StoreLock.locked(file, Duration.ofSeconds(2), () -> "x")).isEqualTo("x");
 		assertThat(lock).doesNotExist();
 		try (Stream<Path> left = Files.list(tmp)) {
 			assertThat(left).noneMatch(p -> p.getFileName().toString().contains(".lock"));
@@ -151,10 +151,10 @@ class JsonRunStoreTest {
 		try (BufferedReader out = new BufferedReader(
 				new InputStreamReader(child.getInputStream(), StandardCharsets.UTF_8))) {
 			assertThat(out.readLine()).isEqualTo("locked");
-			assertThatThrownBy(() -> JsonRunStore.locked(file, Duration.ofMillis(300), () -> "x"))
-					.isInstanceOf(JsonRunStore.LockTimeoutException.class);
+			assertThatThrownBy(() -> StoreLock.locked(file, Duration.ofMillis(300), () -> "x"))
+					.isInstanceOf(StoreLock.LockTimeoutException.class);
 			child.getOutputStream().close(); // lets the child release the lock
-			assertThat(JsonRunStore.locked(file, Duration.ofSeconds(10), () -> "x")).isEqualTo("x");
+			assertThat(StoreLock.locked(file, Duration.ofSeconds(10), () -> "x")).isEqualTo("x");
 		} finally {
 			assertThat(child.waitFor(10, TimeUnit.SECONDS)).isTrue();
 		}

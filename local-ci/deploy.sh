@@ -74,9 +74,9 @@ else
 fi
 
 RUNNER=$(echo "$RUNNERS" | head -1)
-echo "=== Rebuild report from the run stores ($RUNNER)"
+echo "=== Rebuild report from the run store ($RUNNER)"
 docker exec "$RUNNER" bash -c 'rm -rf /home/docker/sql-report-vol/* && cd /usr/local/bin \
-  && java -Dunitth.report.dir=/home/docker/sql-report-vol -jar unitth.jar --store-dir /home/docker/unitth-store' \
+  && java -Dunitth.report.dir=/home/docker/sql-report-vol -jar unitth.jar --store /home/docker/unitth-store/unitth.db' \
   | tail -1
 
 if $E2E; then

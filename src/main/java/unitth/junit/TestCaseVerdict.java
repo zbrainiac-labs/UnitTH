@@ -17,6 +17,7 @@ public enum TestCaseVerdict {
 	/**
 	 * @see java.lang.Enum#toString()
 	 */
+	@Override
 	public String toString() {
 		switch (this) {
 		case e_PASS:

@@ -8,6 +8,7 @@ import unitth.core.Log;
 import java.io.File;
 import java.net.URI;
 import java.util.HashMap;
+import java.util.Map;
 
 import unitth.core.TestItemUtils;
 import unitth.core.UnitTHConfig;
@@ -20,8 +21,8 @@ import unitth.core.UnitTHConfig;
 public class TestRun extends TestItem implements Comparable<TestRun>, RunCounts {
 
 	/* runDate (lowest module time stamp) is inherited from TestItem. */
-	/* The <code>HashMap</code> holding all the test packages in this test run. */
-	private HashMap<String, TestPackage> testPackages;
+	/* The map holding all the test packages in this test run. */
+	private Map<String, TestPackage> testPackages;
 
 	private int noTestModules = 0;
 	/*
@@ -67,7 +68,7 @@ public class TestRun extends TestItem implements Comparable<TestRun>, RunCounts 
 	/* The run index of this test run. */
 	private int runIdx = 0;
 	/* Used when creating the relative path for this test run. */
-	private final String INDEX_HTML = "index.html";
+	private static final String INDEX_HTML = "index.html";
 
 	private double largestExecutionTime = 0.0;
 
@@ -120,9 +121,9 @@ public class TestRun extends TestItem implements Comparable<TestRun>, RunCounts 
 	 * 
 	 * @return The modules associated to this run.
 	 */
-	public HashMap<String, TestModule> getTestModules() {
+	public Map<String, TestModule> getTestModules() {
 
-		HashMap<String, TestModule> tms = new HashMap<>();
+		Map<String, TestModule> tms = new HashMap<>();
 		for (TestPackage tp : testPackages.values()) {
 			tms.putAll(tp.getTestModules());
 		}
@@ -149,7 +150,7 @@ public class TestRun extends TestItem implements Comparable<TestRun>, RunCounts 
 	 * 
 	 * @return The packages associated to this run.
 	 */
-	public HashMap<String, TestPackage> getTestPackages() {
+	public Map<String, TestPackage> getTestPackages() {
 		return testPackages;
 	}
 
@@ -233,6 +234,7 @@ public class TestRun extends TestItem implements Comparable<TestRun>, RunCounts 
 	 * 
 	 * @return The stringified pass percentage.
 	 */
+	@Override
 	public String getPassPct() {
 		return TestItemUtils.passPctToString(passPct);
 	}
@@ -262,6 +264,7 @@ public class TestRun extends TestItem implements Comparable<TestRun>, RunCounts 
 	 * 
 	 * @return The run date converted to long.
 	 */
+	@Override
 	public long getRunDateAsLong() {
 		return TestItemUtils.runDateToLong(runDate);
 	}
@@ -309,7 +312,7 @@ public class TestRun extends TestItem implements Comparable<TestRun>, RunCounts 
 
 		// All set, what has been parsed...
 		if (config.debug()) {
-			System.out.println("Parsed: tcs " + noTestCases + " e " + noErrors
+			Log.out("Parsed: tcs " + noTestCases + " e " + noErrors
 					+ " f " + noFailures + " et " + executionTime + " rd "
 					+ runDate);
 		}
@@ -514,7 +517,7 @@ public class TestRun extends TestItem implements Comparable<TestRun>, RunCounts 
 		return largestExecutionTime;
 	}
 
-	public void addTestPackages(HashMap<String, TestPackage> tps) {
+	public void addTestPackages(Map<String, TestPackage> tps) {
 		testPackages = tps;
 	}
 	

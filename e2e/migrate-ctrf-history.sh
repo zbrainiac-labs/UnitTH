@@ -1,5 +1,6 @@
 #!/bin/bash
-# One-time migration of CTRF run folders into one UnitTH run store per project.
+# One-time migration of CTRF run folders into the UnitTH run store (unitth.db),
+# one project per projectName.
 #
 # Usage: migrate-ctrf-history.sh [--apply] [SRC_DIR] [STORE_DIR] [JAR]
 #   SRC_DIR    run folders (default: ~/workspace/DataOpsBackbone/sql-unit-reports)
@@ -7,8 +8,8 @@
 #   JAR        unitth.jar (default: target/unitth.jar of this repository)
 #
 # Without --apply only the per-project plan is printed. With --apply each
-# project's folders are ingested into <STORE_DIR>/<project>.json (same name
-# rule as sql_validation_v4.sh) and the folders are deleted only if UnitTH
+# project's folders are ingested into project <owner>_<repo> of
+# <STORE_DIR>/unitth.db (same name rule as sql-validate.sh) and the folders are deleted only if UnitTH
 # reported ingest=ok for that project. Folders without a readable projectName
 # are never touched. Only the newest unitth.max.runs (100) folders per project
 # are ingested; older ones would be trimmed from the store anyway.
@@ -56,13 +57,14 @@ rc=0
 while IFS= read -r project; do
   [[ -z "$project" ]] && continue
   name="${project%_SQLValidation}"
-  store="$STORE_DIR/${name//[^A-Za-z0-9._-]/_}.json"
+  name="${name//[^A-Za-z0-9._-]/_}"
+  store="$STORE_DIR/unitth.db"
   folders=()
   while IFS= read -r f; do folders+=("$f"); done < <(printf '%s\n' "$MAP" | awk -F'\t' -v p="$project" '$2==p{print $1}')
-  echo "$project: ${#folders[@]} folder(s) -> $store"
+  echo "$project: ${#folders[@]} folder(s) -> $store project $name"
   $APPLY || continue
   mkdir -p "$STORE_DIR"
-  log=$(java -jar "$JAR" --store "$store" --ingest-only --ctrf "${folders[@]}" 2>&1)
+  log=$(java -jar "$JAR" --store "$store" --project "$name" --ingest-only --ctrf "${folders[@]}" 2>&1)
   echo "$log" | grep -E "Run store|WARN|ERROR" | sed 's/^/  /'
   if echo "$log" | grep -q "ingest=ok"; then
     rm -rf -- "${folders[@]}"

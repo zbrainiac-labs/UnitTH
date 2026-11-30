@@ -1,12 +1,12 @@
 #!/bin/sh
 # Deployment E2E regression for UnitTH inside the DataOpsBackbone stack.
-# The pipeline ingests each run into one store per project (STORE_DIR) and
-# serves the report built from all stores; expectations come from the stores.
+# The pipeline ingests each run into its project in the SQLite run store
+# (STORE_DIR/unitth.db) and serves the report built from all projects;
+# expectations come from the database (copied out and read with sqlite3).
 # Run from the UnitTH repo root after deploying target/unitth.jar:
 #   ./e2e/deploy-e2e.sh
 # Env overrides: RUNNER, BASE_URL, MAX_RUNS, JAR, CTRF_DIR, REPORT_DIR, STORE_DIR,
-#   SAVE_BASELINE (write metrics to file), BASELINE (diff metrics against file),
-#   SELF_REPORT (UnitTH self-history report dir)
+#   SAVE_BASELINE (write metrics to file), BASELINE (diff metrics against file)
 
 RUNNER=${RUNNER:-github-runner-org-zbrainiac-labs-1}
 BASE_URL=${BASE_URL:-http://localhost:8080}
@@ -15,6 +15,7 @@ JAR=${JAR:-./target/unitth.jar}
 CTRF_DIR=${CTRF_DIR:-/home/docker/sql-unit-reports}
 REPORT_DIR=${REPORT_DIR:-/home/docker/sql-report-vol}
 STORE_DIR=${STORE_DIR:-/home/docker/unitth-store}
+STORE_DB="$STORE_DIR/unitth.db"
 
 FAILS=0
 WARNS=0
@@ -27,6 +28,8 @@ warn() { echo "  WARN: $1"; WARNS=$((WARNS + 1)); }
 fetch() { curl -sf "$BASE_URL/$1" -o "$TMP/$(basename "$1")"; }
 # Runs a shell command in the runner container.
 in_runner() { docker exec "$RUNNER" sh -c "$1"; }
+# Queries the local copy of the run store.
+q() { sqlite3 -readonly "$TMP/unitth.db" "$1"; }
 
 # Counts <tr> rows in the <tbody> of the table with the given id.
 table_rows() {
@@ -65,14 +68,14 @@ else
   fail "container jar '$REMOTE_SUM' != local '$LOCAL_SUM'"
 fi
 
-echo "=== 2. Regenerate report from the run stores ==="
+echo "=== 2. Regenerate report from the run store ==="
 # The report served now was written by the last pipeline run; regenerating
-# it from the stores alone must give the same pages.
+# it from the store alone must give the same pages.
 if fetch_all; then metrics > "$TMP/served.txt"; else : > "$TMP/served.txt"; fi
-OUT=$(docker exec "$RUNNER" bash -c "rm -rf $REPORT_DIR/* && cd /usr/local/bin && java -Dunitth.report.dir=$REPORT_DIR -jar unitth.jar --store-dir $STORE_DIR" 2>&1)
+OUT=$(docker exec "$RUNNER" bash -c "rm -rf $REPORT_DIR/* && cd /usr/local/bin && java -Dunitth.report.dir=$REPORT_DIR -jar unitth.jar --store $STORE_DB" 2>&1)
 RC=$?
 if [ $RC -eq 0 ] && echo "$OUT" | grep -q "report has been generated"; then
-  pass "unitth --store-dir generated a report"
+  pass "unitth --store $STORE_DB generated a report"
 else
   fail "generation failed (rc=$RC)"; echo "$OUT" | tail -5
 fi
@@ -91,29 +94,37 @@ for p in index.html css/style.css js/tablesort.js; do
 done
 
 echo "=== 4. Runs ==="
-# runs per store file: "<runs> <file>" (run objects carry "id":"sha256:...)
-in_runner "for f in $STORE_DIR/*.json; do head -c 25 \"\$f\" | grep -q unitth-store && echo \"\$(grep -o '\"id\":\"sha256:' \"\$f\" | wc -l) \$(basename \"\$f\")\"; done" > "$TMP/stores.txt"
+# runs per project: "<runs> <project>", from a copy of the database
+if docker cp "$RUNNER:$STORE_DB" "$TMP/unitth.db" > /dev/null 2>&1; then
+  pass "copied $STORE_DB ($(q 'SELECT count(*) FROM project') project(s))"
+else
+  fail "could not copy $STORE_DB from $RUNNER"
+fi
+q "SELECT (SELECT count(*) FROM run r WHERE r.project_id = p.project_id), p.project_id FROM project p ORDER BY 2" \
+  | tr '|' ' ' > "$TMP/stores.txt"
 NSTORES=$(grep -c . "$TMP/stores.txt")
 EXPECTED_RUNS=$(awk '{s += $1} END {print s + 0}' "$TMP/stores.txt")
 RUNS=$(grep -o 'kpi-value accent">[0-9]*' "$TMP/index.html" | head -1 | grep -o '[0-9]*$')
 if [ "$RUNS" = "$EXPECTED_RUNS" ]; then
-  pass "runs=$RUNS (sum over $NSTORES store(s))"
+  pass "runs=$RUNS (sum over $NSTORES project(s))"
 else
-  fail "runs=$RUNS, expected $EXPECTED_RUNS (sum over $NSTORES store(s))"
+  fail "runs=$RUNS, expected $EXPECTED_RUNS (sum over $NSTORES project(s))"
 fi
 OVER=$(awk -v m="$MAX_RUNS" '$1 > m {print $2}' "$TMP/stores.txt" | tr '\n' ' ')
-if [ -z "$OVER" ]; then pass "every store holds <= $MAX_RUNS runs"; else fail "stores over $MAX_RUNS runs: $OVER"; fi
+if [ -z "$OVER" ]; then pass "every project holds <= $MAX_RUNS runs"; else fail "projects over $MAX_RUNS runs: $OVER"; fi
+ORPHANS=$(q "SELECT count(*) FROM test_case t WHERE NOT EXISTS (SELECT 1 FROM run r WHERE r.project_id = t.project_id AND r.run_id = t.run_id)")
+if [ "$ORPHANS" = "0" ]; then pass "no orphaned test cases"; else fail "$ORPHANS test case(s) without a run"; fi
 
 echo "=== 5. Packages ==="
 PKGS=$(grep -o 'th-package-[^"]*\.html' "$TMP/index.html" | sort -u)
 NPKG=$(echo "$PKGS" | grep -c . )
-# Expected: one package per project store that holds runs.
+# Expected: one package per project that holds runs.
 EXPECTED_PKGS=$(awk '$1 > 0' "$TMP/stores.txt" | grep -c .)
 if [ "$NPKG" -gt 1 ]; then pass "$NPKG packages"; else fail "only $NPKG package(s)"; fi
 if [ "$NPKG" = "$EXPECTED_PKGS" ]; then
-  pass "package count matches project stores ($EXPECTED_PKGS)"
+  pass "package count matches projects ($EXPECTED_PKGS)"
 else
-  fail "package count $NPKG != project stores $EXPECTED_PKGS"
+  fail "package count $NPKG != projects $EXPECTED_PKGS"
 fi
 if echo "$PKGS" | grep -q "th-package-not-in-package.html"; then
   fail "found not-in-package"
@@ -139,8 +150,8 @@ else
 fi
 # UnitTH's own history (local-ci/record-history.sh) relies on "project = name before the last dot"
 SELF=zbrainiac-labs_UnitTH
-if grep -q "^[0-9]* $SELF.json\$" "$TMP/stores.txt"; then
-  if grep -q "th-package-$SELF.html" "$TMP/index.html"; then pass "project $SELF shown"; else fail "store $SELF.json exists but project $SELF is missing"; fi
+if grep -q "^[0-9]* $SELF\$" "$TMP/stores.txt"; then
+  if grep -q "th-package-$SELF.html" "$TMP/index.html"; then pass "project $SELF shown"; else fail "project $SELF is stored but missing in the report"; fi
 fi
 
 echo "=== 6. Package pages ==="
@@ -165,7 +176,7 @@ done
 
 echo "=== 8. Latest run date ==="
 # newest stored run date, stored as shown in the report (2026-11-01&nbsp;12:06:45)
-NEWEST=$(in_runner "cat $STORE_DIR/*.json" | grep -o '"date":"[0-9][^"]*"' | cut -d'"' -f4 | sort | tail -1)
+NEWEST=$(q "SELECT max(date) FROM run")
 WANT="$NEWEST"
 if [ -n "$NEWEST" ] && grep -q "$WANT" "$TMP/index.html"; then
   pass "newest stored run $NEWEST shown"
@@ -198,27 +209,17 @@ if [ -n "$BASELINE" ]; then
 fi
 
 echo "=== 11. Store hygiene ==="
-LOCKS=$(in_runner "ls $STORE_DIR" | grep '\.lock' | tr '\n' ' ')
-if [ -z "$LOCKS" ]; then pass "no stale lock file"; else fail "lock file(s) left: $LOCKS"; fi
+LOCKS=$(in_runner "ls $STORE_DIR" | grep -E '\.lock|\.tmp' | tr '\n' ' ')
+if [ -z "$LOCKS" ]; then pass "no stale lock or temporary file"; else fail "lock/temporary file(s) left: $LOCKS"; fi
 # Run folders are deleted once stored; any folder still holding a report was not ingested.
 LEFT=$(in_runner "for d in $CTRF_DIR/*/; do ls \"\$d\" 2>/dev/null | grep -q '^TEST_.*\.json\$' && basename \"\$d\"; done" | tr '\n' ' ')
 if [ -z "$LEFT" ]; then pass "no unstored run folder in $CTRF_DIR"; else warn "run folder(s) not yet stored: $LEFT"; fi
-FOREIGN=$(in_runner "ls $STORE_DIR" | grep -v '\.json$' | tr '\n' ' ')
-if [ -z "$FOREIGN" ]; then pass "store dir holds only stores"; else warn "other files in $STORE_DIR: $FOREIGN"; fi
-if in_runner "grep -rlF '\"format\":\"unitth-store\"' $REPORT_DIR" > /dev/null 2>&1; then
+FOREIGN=$(in_runner "ls $STORE_DIR" | grep -vx 'unitth.db' | tr '\n' ' ')
+if [ -z "$FOREIGN" ]; then pass "store dir holds only unitth.db"; else warn "other files in $STORE_DIR: $FOREIGN"; fi
+if in_runner "ls $REPORT_DIR" | grep -q '\.db$' || in_runner "grep -rlF '\"format\":\"unitth-store\"' $REPORT_DIR" > /dev/null 2>&1; then
   fail "store file found in served report dir"
 else
   pass "store file not in served report dir"
-fi
-
-if [ -n "$SELF_REPORT" ]; then
-  echo "=== 12. Self-history ==="
-  if [ -f "$SELF_REPORT/index.html" ]; then
-    SR=$(grep -o 'kpi-value accent">[0-9]*' "$SELF_REPORT/index.html" | head -1 | grep -o '[0-9]*$')
-    if [ "${SR:-0}" -ge 1 ]; then pass "self-history runs=$SR"; else warn "self-history has no runs"; fi
-  else
-    warn "no self-history report at $SELF_REPORT"
-  fi
 fi
 
 echo ""

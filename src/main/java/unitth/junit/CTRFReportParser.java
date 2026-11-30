@@ -32,7 +32,7 @@ public class CTRFReportParser extends ReportParser {
 
     void parseFile(File file, HashMap<String, TestPackage> packages) {
         if (config.debug()) {
-            System.out.println("Parsing CTRF file: " + file.getName());
+            Log.out("Parsing CTRF file: " + file.getName());
         }
         try {
             String json = readFile(file);

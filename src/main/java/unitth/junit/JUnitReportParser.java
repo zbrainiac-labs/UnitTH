@@ -57,6 +57,7 @@ public class JUnitReportParser extends SaxReportParser {
 	 * @see org.xml.sax.helpers.DefaultHandler#startElement(java.lang.String,
 	 *      java.lang.String, java.lang.String, org.xml.sax.Attributes)
 	 */
+	@Override
 	public void startElement(String namespaceURI, String sName, String qName,
 			Attributes attrs) throws SAXException {
 
@@ -124,6 +125,7 @@ public class JUnitReportParser extends SaxReportParser {
 	 * @see org.xml.sax.helpers.DefaultHandler#endElement(java.lang.String,
 	 *      java.lang.String, java.lang.String)
 	 */
+	@Override
 	public void endElement(String namespaceURI, String sName, String qName)
 			throws SAXException {
 
@@ -150,7 +152,8 @@ public class JUnitReportParser extends SaxReportParser {
 			if (null != currentTestModule
 					&& currentTestCase.getName().equals(currentTestModule.getName())) {
 				currentTestModule.setAsIgnored();
-				currentTestModule.setNoTestCases("0"); // TODO, valid fix or not
+				// A class-level @Ignore is reported as one test case named like the class: count no test cases.
+				currentTestModule.setNoTestCases("0");
 			}
 		}
 	}
@@ -165,7 +168,7 @@ public class JUnitReportParser extends SaxReportParser {
 	protected void parseFile(File file) {
 
 		if (config.debug()) {
-			System.out.println("Parsing file: " + file.getName());
+			Log.out("Parsing file: " + file.getName());
 		}
 
 		if (file.getName().endsWith(".json") || file.getName().endsWith(".JSON")) {
@@ -199,7 +202,7 @@ public class JUnitReportParser extends SaxReportParser {
 			}
 			addToPackage(currentTestModule);
 			if (config.debug()) {
-				System.out.println("Module: " + currentTestModule.getName()
+				Log.out("Module: " + currentTestModule.getName()
 						+ " added to run: " + currentTestModule.toString());
 			}
 

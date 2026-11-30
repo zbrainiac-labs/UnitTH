@@ -56,7 +56,8 @@ public class JenkinsReportParser extends SaxReportParser {
 		super(config);
 	}
 
-	public void characters(char ch[], int start, int length)
+	@Override
+	public void characters(char[] ch, int start, int length)
 			throws SAXException {
 		
 		if (currentElement.equals(TAG_TESTSUITE)) {
@@ -85,6 +86,7 @@ public class JenkinsReportParser extends SaxReportParser {
 	 * @see org.xml.sax.helpers.DefaultHandler#startElement(java.lang.String,
 	 *      java.lang.String, java.lang.String, org.xml.sax.Attributes)
 	 */
+	@Override
 	public void startElement(String namespaceURI, String sName, String qName,
 			Attributes attrs) throws SAXException {
 
@@ -120,6 +122,7 @@ public class JenkinsReportParser extends SaxReportParser {
 	 * @see org.xml.sax.helpers.DefaultHandler#endElement(java.lang.String,
 	 *      java.lang.String, java.lang.String)
 	 */
+	@Override
 	public void endElement(String namespaceURI, String sName, String qName)
 			throws SAXException {
 
@@ -167,7 +170,7 @@ public class JenkinsReportParser extends SaxReportParser {
 	protected void parseFile(File file) {
 
 		if (config.debug()) {
-			System.out.println("Parsing file: " + file.getName());
+			Log.out("Parsing file: " + file.getName());
 		}
 		try {
 			parse(file);

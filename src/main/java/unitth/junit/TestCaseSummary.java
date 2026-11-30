@@ -4,6 +4,7 @@
 package unitth.junit;
 
 import java.util.HashMap;
+import java.util.Map;
 
 import unitth.core.UnitTHException;
 
@@ -136,7 +137,7 @@ public class TestCaseSummary extends TestItemSummary {
 	 * 
 	 * @return The test case verdict spread.
 	 */
-	public HashMap<Integer, TestCaseVerdict> getSpread() {
+	public Map<Integer, TestCaseVerdict> getSpread() {
 		return spread;
 	}
 
@@ -156,6 +157,7 @@ public class TestCaseSummary extends TestItemSummary {
 	 * 
 	 * @return The stripped package name.
 	 */
+	@Override
 	public String getPackageName() {
 		if (name == null) {
 			return "package-not-defined";

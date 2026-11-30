@@ -1,4 +1,4 @@
-name: CI
+name: CI / Deploy
 
 # One workflow for checks and the SonarQube gate. Runs 1:1 on GitHub and
 # locally under act (bash local-ci/act.sh); github.event.act is only set by act.
@@ -70,6 +70,7 @@ jobs:
             target/classes
             target/test-classes
             target/dependency
+            target/bom.json
             target/site/jacoco
             target/site/jacoco-it
             target/surefire-reports
@@ -112,6 +113,15 @@ jobs:
       - name: Record test history
         if: ${{ github.event.act || (github.ref == 'refs/heads/master' && github.event_name != 'pull_request') }}
         run: bash local-ci/record-history.sh
+      # SBOM (target/bom.json) -> Dependency-Track; report-only unless DTRACK_ENFORCE=true.
+      # Skipped when DTRACK_URL / DTRACK_API_KEY are not set.
+      - name: Dependency-Track upload
+        if: ${{ github.event.act || (github.ref == 'refs/heads/master' && github.event_name != 'pull_request') }}
+        env:
+          DTRACK_API_KEY: ${{ secrets.DTRACK_API_KEY }}
+          DTRACK_URL: ${{ vars.DTRACK_URL }}
+          DTRACK_ENFORCE: ${{ vars.DTRACK_ENFORCE }}
+        run: bash local-ci/dtrack-upload.sh
       - name: Trivy + gitleaks + ShellCheck + SonarQube quality gate
         run: bash local-ci/sonar-self-scan.sh
       - name: Upload issue list

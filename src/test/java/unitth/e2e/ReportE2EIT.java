@@ -81,12 +81,20 @@ class ReportE2EIT {
 			String html = read(pkg);
 			assertThat(tableRows(html, "testcase_table")).as("test case rows in " + pkg.getFileName()).isPositive();
 			assertThat(tableRows(html, "spread_table")).as("spread rows in " + pkg.getFileName()).isPositive();
+			assertThat(firstSpreadBarCells(html)).as("spread cells = runs of " + pkg.getFileName())
+					.isEqualTo(tableRows(html, "run_table"));
 			assertThat(html).doesNotContain(">null<");
 		}
 
 		for (Path page : list(out, "")) {
 			if (page.toString().endsWith(".html")) {
-				assertThat(read(page)).as("NaN in " + page.getFileName()).doesNotContain("NaN");
+				String html = read(page);
+				assertThat(html).as("NaN in " + page.getFileName()).doesNotContain("NaN");
+				assertThat(html).as("header links to the dashboard in " + page.getFileName())
+						.contains("<a class=\"header-brand\" href=\"index.html\"")
+						.contains("<a class=\"back-to-top\" href=\"#top\"")
+						.as("no element with id=\"top\" (would break the built-in scroll to top)")
+						.doesNotContain("id=\"top\"");
 			}
 		}
 
@@ -188,6 +196,16 @@ class ReportE2EIT {
 			count++;
 		}
 		return count;
+	}
+
+	/** Cells in the first verdict spread bar (one per run shown on the page). */
+	static int firstSpreadBarCells(String html) {
+		int bar = html.indexOf("<div class=\"spread-bar\">");
+		if (bar < 0) {
+			return 0;
+		}
+		String cells = html.substring(bar, html.indexOf("</div>", bar));
+		return cells.split("<span class=\"spread-", -1).length - 1;
 	}
 
 	/** Stable, timestamp-free summary of the report used as golden snapshot. */

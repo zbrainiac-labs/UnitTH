@@ -12,21 +12,19 @@ public class UnitTHException extends Exception {
 
 	static final long serialVersionUID = 3L;
 
-	String msg = "undef";
+	private final String msg;
 
 	/**
 	 * Ctor for the UnitTH exception, takes a message as in parameter.
 	 * 
 	 * @param msg
-	 *            An message for this exception.
+	 *            An message for this exception; only the first one is used.
 	 */
-	// FIXME, there needs to be support for handling multiple messages.
 	public UnitTHException(String... msg) {
-		if (null != msg[0]) {
-			this.msg = msg[0];
-		}
+		this.msg = msg.length > 0 && msg[0] != null ? msg[0] : "undef";
 	}
 	
+	@Override
 	public String getMessage() {
 		return msg;
 	}
