@@ -7,7 +7,7 @@
 # sonarnet with the sonar-init token, exactly like on the self-hosted runners.
 #
 # Usage: bash local-ci/act.sh [--job=<lint|test|sonar>] [-- <extra act args>]
-# Env:   GITHUB_TOKEN (else from `gh auth token`), BACKBONE (default ../DataOpsBackbone)
+# Env:   GITHUB_TOKEN (else from `gh auth token`), DTRACK_API_KEY (else local-ci/.env), DTRACK_URL, BACKBONE (default ../DataOpsBackbone)
 # Requires: act, docker, the running DataOpsBackbone stack (SonarQube, sonarnet)
 # Out:   log in local-ci/logs/
 # -----------------------------------------------------------------------------
@@ -47,6 +47,13 @@ JSON
 
 # --- secrets (never echoed; the file is removed on exit) ----------------------
 echo "GITHUB_TOKEN=${GITHUB_TOKEN:-$(gh auth token 2>/dev/null || true)}" > "$TMP/secrets"
+# org secrets cannot be read from GitHub: DTRACK_API_KEY comes from the shell,
+# else from the gitignored local-ci/.env (DTRACK_API_KEY=...)
+if [[ -z "${DTRACK_API_KEY:-}" && -f "$REPO/local-ci/.env" ]]; then
+  DTRACK_API_KEY=$(sed -n 's/^DTRACK_API_KEY=//p' "$REPO/local-ci/.env" | tail -1)
+fi
+# (the Dependency-Track step skips itself when it is empty)
+echo "DTRACK_API_KEY=${DTRACK_API_KEY:-}" >> "$TMP/secrets"
 
 # act derives GITHUB_REPOSITORY from the local git remote, which may still use an
 # old owner name; the recorded project must match the GitHub one
@@ -61,26 +68,38 @@ mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/$(date +%Y%m%dT%H%M%S)-ci.log"
 echo "act: ci.yml ${JOB:+job=$JOB }-- log: $LOG"
 
+# The sonar job only reads the tree, so it runs on a copy of the working copy:
+# act chowns a bound directory to uid 1000 as root, which would touch host files.
+WORK="$REPO"
+if [[ "$JOB" == "sonar" ]]; then
+  WORK="$TMP/work"
+  mkdir -p "$WORK"
+  rsync -a --delete "$REPO/" "$WORK/"
+fi
+
 # self-hosted = the DataOpsBackbone runner image; ubuntu-latest = act image
 set +e
 act workflow_dispatch \
-  -C "$REPO" \
-  -W "$REPO/.github/workflows/ci.yml" \
+  -C "$WORK" \
+  -W "$WORK/.github/workflows/ci.yml" \
   -e "$TMP/event.json" \
   ${JOB:+-j "$JOB"} \
   -P self-hosted=brainiac/local-github-runner \
   -P ubuntu-latest=catthehacker/ubuntu:act-24.04 \
   --pull=false \
   --network "$NETWORK" \
-  --container-options "-v $VOLUME:/sonar:ro $REPORT_MOUNTS" \
+  --container-options "--add-host host.docker.internal:host-gateway -v $VOLUME:/sonar:ro $REPORT_MOUNTS" \
   --bind \
   --secret-file "$TMP/secrets" \
   --env-file "$TMP/env" \
+  --var "DTRACK_URL=${DTRACK_URL:-http://host.docker.internal:8081}" \
+  --var "DTRACK_ENFORCE=${DTRACK_ENFORCE:-false}" \
   ${ACT_ARGS[@]+"${ACT_ARGS[@]}"} 2>&1 | tee "$LOG"
 RC=${PIPESTATUS[0]}
 set -e
 
-if grep -qE 'squ_[A-Za-z0-9]{20,}|gh[ops]_[A-Za-z0-9]{20,}' "$LOG"; then
+if grep -qE 'squ_[A-Za-z0-9]{20,}|gh[ops]_[A-Za-z0-9]{20,}|odt_[A-Za-z0-9_]{20,}' "$LOG" \
+   || { [[ -n "${DTRACK_API_KEY:-}" ]] && grep -qF -- "$DTRACK_API_KEY" "$LOG"; }; then
   echo "ERROR: secret-looking value found in log $LOG"
   RC=1
 fi

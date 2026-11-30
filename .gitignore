@@ -12,3 +12,5 @@ src/test/resources/unithistreport/
 /.snowflake/
 /local-ci/logs/
 /.sonar-issues.tsv
+/local-ci/.env
+/target/bom.json
