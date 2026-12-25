@@ -7,7 +7,7 @@
 # sonarnet with the sonar-init token, exactly like on the self-hosted runners.
 #
 # Usage: bash local-ci/act.sh [--job=<lint|test|sonar>] [-- <extra act args>]
-# Env:   GITHUB_TOKEN (else from `gh auth token`), DTRACK_API_KEY (else local-ci/.env), DTRACK_URL, BACKBONE (default ../DataOpsBackbone)
+# Env:   GITHUB_TOKEN (optional, passed only when set), DTRACK_API_KEY (else local-ci/.env), DTRACK_URL, BACKBONE (default ../DataOpsBackbone)
 # Requires: act, docker, the running DataOpsBackbone stack (SonarQube, sonarnet)
 # Out:   log in local-ci/logs/
 # -----------------------------------------------------------------------------
@@ -46,7 +46,11 @@ cat > "$TMP/event.json" <<JSON
 JSON
 
 # --- secrets (never echoed; the file is removed on exit) ----------------------
-echo "GITHUB_TOKEN=${GITHUB_TOKEN:-$(gh auth token 2>/dev/null || true)}" > "$TMP/secrets"
+# GITHUB_TOKEN only when set explicitly (prefer a fine-grained read-only token):
+# the workflow uses public actions only, and every step, mvn verify included, can
+# read it -- so the gh CLI login is not handed out by default
+: > "$TMP/secrets"
+[[ -n "${GITHUB_TOKEN:-}" ]] && echo "GITHUB_TOKEN=$GITHUB_TOKEN" >> "$TMP/secrets"
 # org secrets cannot be read from GitHub: DTRACK_API_KEY comes from the shell,
 # else from the gitignored local-ci/.env (DTRACK_API_KEY=...)
 if [[ -z "${DTRACK_API_KEY:-}" && -f "$REPO/local-ci/.env" ]]; then
