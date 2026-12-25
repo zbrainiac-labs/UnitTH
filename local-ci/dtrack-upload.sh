@@ -77,6 +77,11 @@ M=$(api "$URL/api/v1/metrics/project/$PROJ_UUID/current")
 
 CRIT=$(jq -r '.critical // 0' <<<"$M")
 HIGH=$(jq -r '.high // 0' <<<"$M")
+# the values come from the remote response and are later used in Bash arithmetic,
+# which evaluates variable contents recursively: accept plain decimal integers only
+for _metric in "$CRIT" "$HIGH"; do
+  [[ "$_metric" =~ ^[0-9]{1,9}$ ]] || { echo "ERROR: Dependency-Track returned a non-numeric critical/high metric"; exit 1; }
+done
 echo "Dependency-Track: components=$(jq -r '.components // 0' <<<"$M")" \
      "critical=$CRIT high=$HIGH medium=$(jq -r '.medium // 0' <<<"$M")" \
      "low=$(jq -r '.low // 0' <<<"$M") risk=$(jq -r '.inheritedRiskScore // 0' <<<"$M")"
