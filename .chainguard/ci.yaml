@@ -1,0 +1,6 @@
+version: 1
+environment:
+  packages: [shellcheck]
+checks:
+  shellcheck:
+    cmd: [sh, -c, "find . -name '*.sh' -not -path './target/*' -print0 | xargs -0 shellcheck --severity=warning"]
